@@ -11,12 +11,27 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("bot")
 
 
+# Các phần của hệ thống tiền tệ. Có cog riêng của bạn (vd cogs.stats) thì thêm vào danh sách này.
+EXTENSIONS = [
+    "cogs.account",
+    "cogs.company",
+    "cogs.apartment",
+    "cogs.money",
+    "cogs.admin",
+    "cogs.help",
+]
+
+
 class CityBot(commands.Bot):
     def __init__(self):
         super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.default())
 
     async def setup_hook(self):
-        await self.load_extension("cogs.economy")
+        for ext in EXTENSIONS:
+            try:
+                await self.load_extension(ext)
+            except Exception:
+                log.exception("Không nạp được %s (các phần khác vẫn chạy bình thường)", ext)
 
         # Nếu có GUILD_ID thì lệnh cập nhật ngay lập tức (tiện khi thử nghiệm).
         guild_id = os.getenv("GUILD_ID")
