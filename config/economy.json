@@ -1,0 +1,39 @@
+{
+  "_huong_dan": "Mọi con số của hệ thống tiền tệ nằm ở file này. Sửa xong dùng lệnh /taicauhinh để áp dụng, không cần khởi động lại bot. Các con số chỉ là gợi ý, bạn đổi thoải mái.",
+
+  "currency_name": "đồng",
+  "starting_balance": 1000,
+  "timezone": "Asia/Ho_Chi_Minh",
+
+  "mod_role_names": ["Admin", "Mod", "Moderator"],
+
+  "channels": {
+    "_ghi_chu": "Điền ID kênh vào danh sách để giới hạn lệnh. Để trống [] nghĩa là dùng được ở mọi kênh.",
+    "company": [],
+    "apartment": []
+  },
+
+  "company": {
+    "shifts": [
+      { "id": "sang",  "name": "Ca sáng",  "start": "06:00", "end": "11:59" },
+      { "id": "chieu", "name": "Ca chiều", "start": "12:00", "end": "17:59" },
+      { "id": "toi",   "name": "Ca tối",   "start": "18:00", "end": "23:59" }
+    ],
+    "ranks": [
+      { "name": "Thực tập",    "min_shifts": 0,   "salary_per_shift": 60 },
+      { "name": "Nhân viên",   "min_shifts": 15,  "salary_per_shift": 75 },
+      { "name": "Chuyên viên", "min_shifts": 45,  "salary_per_shift": 90 },
+      { "name": "Trưởng nhóm", "min_shifts": 90,  "salary_per_shift": 110 },
+      { "name": "Quản lý",     "min_shifts": 180, "salary_per_shift": 130 }
+    ]
+  },
+
+  "services": [
+    { "id": "guixe",   "name": "Gửi xe (ngày)",        "price": 15,  "enabled": true },
+    { "id": "giatui",  "name": "Giặt ủi",              "price": 20,  "enabled": true },
+    { "id": "cantin",  "name": "Bữa ăn căn tin",       "price": 30,  "enabled": true },
+    { "id": "gym",     "name": "Phòng gym",            "price": 40,  "enabled": true },
+    { "id": "donphong","name": "Dọn phòng",            "price": 50,  "enabled": true },
+    { "id": "tiennha", "name": "Tiền thuê nhà (tuần)", "price": 250, "enabled": true }
+  ]
+}

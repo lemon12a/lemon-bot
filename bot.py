@@ -1,55 +1,53 @@
-"""Điểm khởi động của bot. File này chỉ lo: tạo bot, nạp các cog trong thư mục cogs/, chạy.
-
-Muốn thêm tính năng mới: tạo file mới trong cogs/ (có hàm `setup`), bot tự nạp khi khởi động.
-"""
+"""Điểm khởi động của bot. Chạy bằng: python bot.py"""
 import logging
-from pathlib import Path
+import os
 
 import discord
 from discord.ext import commands
+from dotenv import load_dotenv
 
-import config
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("bot")
 
-COGS_DIR = Path(__file__).resolve().parent / "cogs"
 
-intents = discord.Intents.default()
-intents.members = True  # Cần bật "Server Members Intent" trong Developer Portal
-intents.message_content = config.ENABLE_MESSAGE_CONTENT  # Cần bật "Message Content Intent" nếu dùng
-
-
-class MyBot(commands.Bot):
+class CityBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix="!", intents=intents)
+        super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.default())
 
     async def setup_hook(self):
-        # Tự nạp mọi file trong cogs/ (bỏ qua file bắt đầu bằng "_")
-        for path in sorted(COGS_DIR.glob("[!_]*.py")):
-            extension = f"cogs.{path.stem}"
-            try:
-                await self.load_extension(extension)
-                log.info("Đã nạp %s", extension)
-            except Exception:
-                log.exception("Không nạp được %s (các cog khác vẫn chạy bình thường)", extension)
+        await self.load_extension("cogs.economy")
 
-        # Đồng bộ slash commands
-        if config.GUILD_ID:
-            guild = discord.Object(id=config.GUILD_ID)
+        # Nếu có GUILD_ID thì lệnh cập nhật ngay lập tức (tiện khi thử nghiệm).
+        guild_id = os.getenv("GUILD_ID")
+        if guild_id:
+            guild = discord.Object(id=int(guild_id))
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
-            log.info("Đã sync lệnh cho server %s", config.GUILD_ID)
+            log.info("Đã đồng bộ lệnh cho server %s", guild_id)
         else:
             await self.tree.sync()
-            log.info("Đã sync lệnh toàn cầu (có thể mất tới 1 giờ để hiện)")
+            log.info("Đã đồng bộ lệnh toàn cục (có thể mất tới 1 giờ mới hiện)")
+
+        @self.tree.error
+        async def on_app_command_error(interaction: discord.Interaction, error):
+            log.exception("Lỗi lệnh: %s", error)
+            msg = "❌ Có lỗi xảy ra, hãy báo cho admin."
+            if interaction.response.is_done():
+                await interaction.followup.send(msg, ephemeral=True)
+            else:
+                await interaction.response.send_message(msg, ephemeral=True)
 
     async def on_ready(self):
-        log.info("Đăng nhập thành công: %s (ID: %s)", self.user, self.user.id)
-        await self.change_presence(activity=discord.Game(name="/help để xem lệnh"))
+        log.info("Đã đăng nhập với tên %s", self.user)
+
+
+def main():
+    token = os.getenv("DISCORD_TOKEN")
+    if not token:
+        raise SystemExit("Thiếu DISCORD_TOKEN. Hãy tạo file .env theo mẫu .env.example")
+    CityBot().run(token)
 
 
 if __name__ == "__main__":
-    if not config.TOKEN:
-        raise SystemExit("Thiếu DISCORD_TOKEN. Hãy tạo file .env (xem .env.example).")
-    MyBot().run(config.TOKEN)
+    main()
