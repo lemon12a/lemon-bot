@@ -77,6 +77,43 @@ class Economy(commands.Cog):
         return datetime.now(self.cfg.tz).strftime("%Y-%m-%d")
 
     # --------------------------------------------------------------- mod: vốn
+        # ------------------------------------------------------------------ role
+    def find_citizen_role(self, guild: discord.Guild) -> Optional[discord.Role]:
+        cfg = self.cfg.citizen_role
+        if not cfg:
+            return None
+        role = None
+        if cfg.get("id"):
+            role = guild.get_role(cfg["id"])
+        if role is None and cfg.get("name"):
+            role = discord.utils.get(guild.roles, name=cfg["name"])
+        return role
+
+    async def give_citizen_role(self, member: discord.Member):
+        """Gán role công dân. Trả về (role, vừa_gán_xong, cảnh_báo)."""
+        cfg = self.cfg.citizen_role
+        if not cfg:
+            return None, False, None  # không dùng tính năng role
+        role = self.find_citizen_role(member.guild)
+        if role is None:
+            label = cfg.get("name") or cfg.get("id")
+            return None, False, (
+                f"Không tìm thấy role **{label}** trong server. "
+                "Hãy kiểm tra lại tên hoặc ID role trong file cấu hình."
+            )
+        if role in member.roles:
+            return role, False, None
+        try:
+            await member.add_roles(role, reason="Được cấp vốn khởi đầu")
+        except discord.Forbidden:
+            return role, False, (
+                f"Bot không gán được role {role.mention}. Hãy bật quyền **Manage Roles** cho bot "
+                "và kéo role của bot lên trên role này."
+            )
+        except discord.HTTPException:
+            return role, False, f"Discord báo lỗi khi gán role {role.mention}, hãy cấp tay hoặc thử lại."
+        return role, True, None
+
     @app_commands.command(name="capvon", description="(Mod/Admin) Cấp vốn khởi đầu cho người mới")
     @app_commands.describe(
         nguoi_dung="Người chơi nhận vốn",
@@ -96,11 +133,29 @@ class Economy(commands.Cog):
         amount = self.cfg.starting_balance if so_tien is None else so_tien
         try:
             self.db.open_account(interaction.guild_id, nguoi_dung.id, amount, interaction.user.id)
+            created = True
         except AccountExists:
-            return await self.deny(interaction, f"{nguoi_dung.mention} đã được cấp vốn rồi, mỗi người chỉ một lần.")
-        await interaction.response.send_message(
-            f"✅ Đã cấp {self.money(amount)} vốn khởi đầu cho {nguoi_dung.mention}."
-        )
+            created = False
+
+        # Gán role gọi mạng nên có thể chậm, báo cho Discord biết bot đang xử lý.
+        await interaction.response.defer(ephemeral=not created)
+        role, added, warn = await self.give_citizen_role(nguoi_dung)
+
+        if created:
+            text = f"✅ Đã cấp {self.money(amount)} vốn khởi đầu cho {nguoi_dung.mention}."
+            if added:
+                text += f"\nĐã cấp role {role.mention}."
+            if warn:
+                text += f"\n⚠️ {warn}"
+            return await interaction.followup.send(text)
+
+        # Đã có tài khoản: không cấp vốn lần nữa, nhưng bổ sung role nếu còn thiếu.
+        text = f"❌ {nguoi_dung.mention} đã được cấp vốn rồi, mỗi người chỉ một lần."
+        if added:
+            text += f"\nĐã bổ sung role {role.mention} cho người này."
+        if warn:
+            text += f"\n⚠️ {warn}"
+        await interaction.followup.send(text, ephemeral=True)
 
     # ------------------------------------------------------------------- ví
     @app_commands.command(name="vi", description="Xem số dư, cấp bậc và số ca đã làm")

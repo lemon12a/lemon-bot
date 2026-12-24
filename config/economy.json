@@ -5,7 +5,13 @@
   "starting_balance": 1000,
   "timezone": "Asia/Ho_Chi_Minh",
 
-  "mod_role_names": ["Admin", "Mod", "Moderator"],
+  "mod_role_names": ["Chủ Tịch Thành Phố", "Quản Lý Thành Phố"],
+
+  "citizen_role": {
+    "_ghi_chu": "Role bot gán cho người được cấp vốn. Bot tìm theo id trước (nếu có), không có thì tìm theo name. Xóa cả mục này nếu không muốn gán role.",
+    "id": 1569536331950858360,
+    "name": "Cư Dân Thành Phố"
+  },
 
   "channels": {
     "_ghi_chu": "Điền ID kênh vào danh sách để giới hạn lệnh. Để trống [] nghĩa là dùng được ở mọi kênh.",

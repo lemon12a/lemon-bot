@@ -43,7 +43,17 @@ def _validate(data):
             f"timezone {data['timezone']!r} không hợp lệ "
             "(nếu dùng Windows, chạy: pip install tzdata)"
         )
-
+    
+    cr = data.get("citizen_role")
+    if cr is not None:
+        if not isinstance(cr, dict):
+            raise ConfigError("citizen_role: phải là một mục có 'id' và/hoặc 'name'")
+        rid = cr.get("id")
+        if rid is not None and (isinstance(rid, bool) or not isinstance(rid, int)):
+            raise ConfigError(f"citizen_role.id: phải là số (ID role) hoặc null, nhận được {rid!r}")
+        if rid is None and not cr.get("name"):
+            raise ConfigError("citizen_role: cần điền 'name' hoặc 'id'")
+    
     company = data["company"]
     shifts = company.get("shifts") or []
     if not shifts:
@@ -127,6 +137,11 @@ class EconomyConfig:
     @property
     def max_checkins_per_day(self):
         return len(self.data["company"]["shifts"])
+
+    @property
+    def citizen_role(self):
+        """Mục citizen_role trong cấu hình, hoặc None nếu không dùng."""
+        return self.data.get("citizen_role") or None
 
     def channel_ids(self, key):
         return [i for i in self.data.get("channels", {}).get(key, []) if isinstance(i, int)]
