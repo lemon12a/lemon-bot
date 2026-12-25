@@ -1,10 +1,12 @@
-"""Đọc và kiểm tra file config/economy.json."""
+"""Đọc và kiểm tra config/economy.json (con số) và config/ids.json (ID)."""
 import json
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config" / "economy.json"
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
+DEFAULT_PATH = CONFIG_DIR / "economy.json"
+IDS_PATH = CONFIG_DIR / "ids.json"
 
 
 class ConfigError(Exception):
@@ -30,11 +32,13 @@ def _int(value, where, minimum=0):
 
 
 def _validate(data):
-    for key in ("currency_name", "starting_balance", "timezone", "company", "services"):
+    for key in ("currency_name", "starting_balance", "timezone", "owner_percent", "company", "items"):
         if key not in data:
             raise ConfigError(f"Thiếu mục '{key}' trong file cấu hình")
 
     _int(data["starting_balance"], "starting_balance")
+    if _int(data["owner_percent"], "owner_percent") > 100:
+        raise ConfigError("owner_percent: chỉ từ 0 đến 100")
 
     try:
         ZoneInfo(data["timezone"])
@@ -43,16 +47,6 @@ def _validate(data):
             f"timezone {data['timezone']!r} không hợp lệ "
             "(nếu dùng Windows, chạy: pip install tzdata)"
         )
-    
-    cr = data.get("citizen_role")
-    if cr is not None:
-        if not isinstance(cr, dict):
-            raise ConfigError("citizen_role: phải là một mục có 'id' và/hoặc 'name'")
-        rid = cr.get("id")
-        if rid is not None and (isinstance(rid, bool) or not isinstance(rid, int)):
-            raise ConfigError(f"citizen_role.id: phải là số (ID role) hoặc null, nhận được {rid!r}")
-        if rid is None and not cr.get("name"):
-            raise ConfigError("citizen_role: cần điền 'name' hoặc 'id'")
     
     company = data["company"]
     shifts = company.get("shifts") or []
@@ -86,35 +80,70 @@ def _validate(data):
         raise ConfigError("company.ranks: phải có một cấp bậc với min_shifts = 0")
 
     seen = set()
-    for i, sv in enumerate(data["services"]):
-        where = f"services[{i}]"
+    for i, item in enumerate(data["items"]):
+        where = f"items[{i}]"
         for k in ("id", "name", "price"):
-            if k not in sv:
+            if k not in item:
                 raise ConfigError(f"{where}: thiếu '{k}'")
-        if sv["id"] in seen:
-            raise ConfigError(f"{where}: id '{sv['id']}' bị trùng")
-        seen.add(sv["id"])
-        _int(sv["price"], where + ".price")
+        if item["id"] in seen or item["id"] == "khac":
+            raise ConfigError(f"{where}: id '{item['id']}' bị trùng hoặc là từ dành riêng")
+        seen.add(item["id"])
+        _int(item["price"], where + ".price", minimum=1)
+
+
+def _id(value, where):
+    """ID Discord: số nguyên hoặc null."""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"{where}: phải là số (không để trong ngoặc kép) hoặc null, nhận được {value!r}")
+
+
+def _validate_ids(ids, data):
+    for key in ("owner_id", "log_channel_id", "roles", "mod_roles", "khu", "channels"):
+        if key not in ids:
+            raise ConfigError(f"ids.json: thiếu mục '{key}'")
+    _id(ids["owner_id"], "owner_id")
+    _id(ids["log_channel_id"], "log_channel_id")
+    for group in ("roles", "khu"):
+        for name, value in ids[group].items():
+            _id(value, f"{group}.{name}")
+    for name in ids["mod_roles"]:
+        if name not in ids["roles"]:
+            raise ConfigError(f"mod_roles: '{name}' chưa được khai báo trong roles")
+    for item in data["items"]:
+        khu = item.get("khu")
+        if khu is not None and khu not in ids["khu"]:
+            raise ConfigError(f"Món '{item['id']}': khu '{khu}' chưa có trong ids.json")
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        raise ConfigError(f"Không tìm thấy file {path}")
+    except json.JSONDecodeError as e:
+        raise ConfigError(f"{path.name} sai cú pháp JSON ở dòng {e.lineno}, cột {e.colno}: {e.msg}")
 
 
 class EconomyConfig:
-    def __init__(self, path=DEFAULT_PATH):
+    def __init__(self, path=DEFAULT_PATH, ids_path=IDS_PATH):
         self.path = Path(path)
+        self.ids_path = Path(ids_path)
         self.data = {}
+        self.ids = {}
         self.tz = None
         self.load()
 
     def load(self):
-        """Nạp lại file. Nếu file sai thì báo lỗi và giữ nguyên cấu hình cũ."""
-        try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            raise ConfigError(f"Không tìm thấy file {self.path}")
-        except json.JSONDecodeError as e:
-            raise ConfigError(f"File cấu hình sai cú pháp JSON ở dòng {e.lineno}, cột {e.colno}: {e.msg}")
+        """Nạp lại 2 file. Nếu có file sai thì báo lỗi và giữ nguyên cấu hình cũ."""
+        data = _read(self.path)
+        ids = _read(self.ids_path)
         _validate(data)
+        _validate_ids(ids, data)
         self.data = data
+        self.ids = ids
         self.tz = ZoneInfo(data["timezone"])
 
     # ---- đọc giá trị ----
@@ -139,16 +168,30 @@ class EconomyConfig:
         return len(self.data["company"]["shifts"])
 
     @property
-    def citizen_role(self):
-        """Mục citizen_role trong cấu hình, hoặc None nếu không dùng."""
-        return self.data.get("citizen_role") or None
+    def owner_percent(self):
+        return self.data["owner_percent"]
+
+    @property
+    def owner_id(self):
+        return self.ids["owner_id"]
+
+    @property
+    def log_channel_id(self):
+        return self.ids["log_channel_id"]
+
+    def role_id(self, key):
+        return self.ids["roles"].get(key)
+
+    @property
+    def mod_role_ids(self):
+        return {self.role_id(k) for k in self.ids["mod_roles"] if self.role_id(k)}
+
+    def area_id(self, key):
+        """ID category của khu, hoặc None nếu chưa điền."""
+        return self.ids["khu"].get(key) if key else None
 
     def channel_ids(self, key):
-        return [i for i in self.data.get("channels", {}).get(key, []) if isinstance(i, int)]
-
-    def is_mod_role(self, role_name):
-        names = {n.lower() for n in self.data.get("mod_role_names", [])}
-        return role_name.lower() in names
+        return [i for i in self.ids["channels"].get(key, []) if isinstance(i, int)]
 
     def current_shift(self, hm):
         """hm có dạng 'HH:MM'. Trả về ca đang mở hoặc None."""
@@ -170,11 +213,12 @@ class EconomyConfig:
                 return r
         return None
 
-    def enabled_services(self):
-        return [s for s in self.data["services"] if s.get("enabled", True)]
+    @property
+    def items(self):
+        return [i for i in self.data["items"] if i.get("enabled", True)]
 
-    def service(self, service_id):
-        for s in self.enabled_services():
-            if s["id"] == service_id:
-                return s
+    def item(self, item_id):
+        for i in self.items:
+            if i["id"] == item_id:
+                return i
         return None

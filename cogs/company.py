@@ -6,7 +6,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.db import AlreadyCheckedIn
-from core.helpers import check_channel, deny, money, no_account
+from core.helpers import check_channel, deny, money, no_account, remember
+from core.logs import send_log
 from core.services import cfg, db
 
 
@@ -23,6 +24,7 @@ class Company(commands.Cog):
         if db.get_user(gid, uid) is None:
             return await no_account(interaction)
 
+        remember(gid, interaction.user)
         now = datetime.now(cfg.tz)
         shift = cfg.current_shift(now.strftime("%H:%M"))
         if shift is None:
@@ -54,6 +56,10 @@ class Company(commands.Cog):
                 f"Lương mỗi ca giờ là {money(new_rank['salary_per_shift'])}."
             )
         await interaction.response.send_message(text)
+        await send_log(
+            self.bot, "Chấm công",
+            f"{interaction.user.mention} · {shift['name']} · +{money(res['salary'])}",
+        )
 
 
 async def setup(bot: commands.Bot):

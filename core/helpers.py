@@ -4,7 +4,7 @@ from typing import Optional
 
 import discord
 
-from core.services import cfg
+from core.services import cfg, db
 
 MAX_MONEY = 1_000_000_000
 
@@ -26,7 +26,20 @@ def is_mod(member: discord.Member) -> bool:
     perms = member.guild_permissions
     if perms.administrator or perms.manage_guild:
         return True
-    return any(cfg.is_mod_role(r.name) for r in member.roles)
+    return any(r.id in cfg.mod_role_ids for r in member.roles)
+
+
+def is_owner(user: discord.abc.User) -> bool:
+    return user.id == cfg.owner_id
+
+
+def category_of(channel) -> Optional[int]:
+    """ID category (khu) của kênh hiện tại."""
+    return getattr(channel, "category_id", None)
+
+
+def remember(guild_id: int, user: discord.abc.User):
+    db.remember(guild_id, user.id, user.display_name)
 
 
 async def deny(interaction: discord.Interaction, text: str):

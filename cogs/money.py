@@ -1,4 +1,4 @@
-"""Tiền bạc của người chơi: /chi, /chuyentien, /lichsu."""
+"""Tiền bạc của người chơi: /chuyentien, /lichsu."""
 from datetime import datetime
 
 import discord
@@ -6,33 +6,14 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.db import AccountMissing, InsufficientFunds
-from core.helpers import MAX_MONEY, deny, fmt, money, no_account
+from core.helpers import MAX_MONEY, deny, fmt, money, no_account, remember
+from core.logs import send_log
 from core.services import cfg, db
 
 
 class Money(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-
-    @app_commands.command(name="chi", description="Chi tiền cho vật phẩm hoặc việc chưa có trong hệ thống")
-    @app_commands.describe(so_tien="Số tiền chi", ly_do="Chi cho việc gì")
-    @app_commands.guild_only()
-    async def chi(
-        self,
-        interaction: discord.Interaction,
-        so_tien: app_commands.Range[int, 1, MAX_MONEY],
-        ly_do: app_commands.Range[str, 1, 100],
-    ):
-        try:
-            balance = db.spend(interaction.guild_id, interaction.user.id, so_tien, "chi", ly_do)
-        except AccountMissing:
-            return await no_account(interaction)
-        except InsufficientFunds as e:
-            return await deny(interaction, f"Không đủ tiền. Bạn có {fmt(e.balance)} {cfg.currency}.")
-        await interaction.response.send_message(
-            f"🛒 {interaction.user.mention} chi {money(so_tien)} cho: {ly_do}\n"
-            f"Còn lại: {money(balance)}"
-        )
 
     @app_commands.command(name="chuyentien", description="Chuyển tiền cho người chơi khác")
     @app_commands.describe(nguoi_nhan="Người nhận tiền", so_tien="Số tiền chuyển")
@@ -55,9 +36,15 @@ class Money(commands.Cog):
             return await no_account(interaction, nguoi_nhan)
         except InsufficientFunds as e:
             return await deny(interaction, f"Không đủ tiền. Bạn có {fmt(e.balance)} {cfg.currency}.")
+        remember(interaction.guild_id, interaction.user)
+        remember(interaction.guild_id, nguoi_nhan)
         await interaction.response.send_message(
             f"💸 {interaction.user.mention} đã chuyển {money(so_tien)} cho {nguoi_nhan.mention}.\n"
             f"Số dư của bạn: {money(balance)}"
+        )
+        await send_log(
+            self.bot, "Chuyển tiền",
+            f"{interaction.user.mention} → {nguoi_nhan.mention}: {money(so_tien)}",
         )
 
     @app_commands.command(name="lichsu", description="Xem 10 giao dịch gần nhất")

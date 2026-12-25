@@ -1,4 +1,4 @@
-"""Tài khoản: /capvon (mod) và /vi."""
+"""Tài khoản: /capvon (mod) và /sodu."""
 from typing import Optional
 
 import discord
@@ -6,7 +6,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.db import AccountExists
-from core.helpers import MAX_MONEY, deny, fmt, is_mod, money, no_account, require_mod, today
+from core.helpers import MAX_MONEY, deny, fmt, is_mod, money, no_account, remember, require_mod, today
+from core.logs import send_log
 from core.roles import give_citizen_role
 from core.services import cfg, db
 
@@ -38,6 +39,7 @@ class Account(commands.Cog):
             created = True
         except AccountExists:
             created = False
+        remember(interaction.guild_id, nguoi_dung)
 
         # Gán role gọi mạng nên có thể chậm, báo cho Discord biết bot đang xử lý.
         await interaction.response.defer(ephemeral=not created)
@@ -49,7 +51,11 @@ class Account(commands.Cog):
                 text += f"\nĐã cấp role {role.mention}."
             if warn:
                 text += f"\n⚠️ {warn}"
-            return await interaction.followup.send(text)
+            await interaction.followup.send(text)
+            return await send_log(
+                self.bot, "Cấp vốn",
+                f"{interaction.user.mention} cấp {money(amount)} cho {nguoi_dung.mention}.",
+            )
 
         # Đã có tài khoản: không cấp vốn lần nữa, nhưng bổ sung role nếu còn thiếu.
         text = f"❌ {nguoi_dung.mention} đã được cấp vốn rồi, mỗi người chỉ một lần."
@@ -59,23 +65,24 @@ class Account(commands.Cog):
             text += f"\n⚠️ {warn}"
         await interaction.followup.send(text, ephemeral=True)
 
-    @app_commands.command(name="vi", description="Xem số dư, cấp bậc và số ca đã làm")
-    @app_commands.describe(nguoi_dung="Chỉ mod/admin mới xem được ví người khác")
+    @app_commands.command(name="sodu", description="Xem số dư, cấp bậc và số ca đã làm")
+    @app_commands.describe(nguoi_dung="Chỉ mod/admin mới xem được số dư người khác")
     @app_commands.guild_only()
-    async def vi(self, interaction: discord.Interaction, nguoi_dung: Optional[discord.Member] = None):
+    async def sodu(self, interaction: discord.Interaction, nguoi_dung: Optional[discord.Member] = None):
         target = nguoi_dung or interaction.user
         if target.id != interaction.user.id and not is_mod(interaction.user):
-            return await deny(interaction, "Bạn chỉ xem được ví của chính mình.")
+            return await deny(interaction, "Bạn chỉ xem được số dư của chính mình.")
         row = db.get_user(interaction.guild_id, target.id)
         if row is None:
             return await no_account(interaction, target)
 
+        remember(interaction.guild_id, target)
         total = row["total_shifts"]
         rank = cfg.rank_for(total)
         nxt = cfg.next_rank(total)
         done_today = db.checkins_on(interaction.guild_id, target.id, today())
 
-        embed = discord.Embed(title=f"Ví của {target.display_name}", color=discord.Color.gold())
+        embed = discord.Embed(title=f"Số dư của {target.display_name}", color=discord.Color.gold())
         embed.add_field(name="Số dư", value=money(row["balance"]), inline=False)
         embed.add_field(name="Cấp bậc", value=rank["name"])
         embed.add_field(name="Lương mỗi ca", value=money(rank["salary_per_shift"]))

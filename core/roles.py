@@ -1,35 +1,17 @@
 """Tìm và gán role công dân khi cấp vốn."""
-from typing import Optional
-
 import discord
 
 from core.services import cfg
 
 
-def find_citizen_role(guild: discord.Guild) -> Optional[discord.Role]:
-    conf = cfg.citizen_role
-    if not conf:
-        return None
-    role = None
-    if conf.get("id"):
-        role = guild.get_role(conf["id"])
-    if role is None and conf.get("name"):
-        role = discord.utils.get(guild.roles, name=conf["name"])
-    return role
-
-
 async def give_citizen_role(member: discord.Member):
-    """Gán role công dân. Trả về (role, vừa_gán_xong, cảnh_báo)."""
-    conf = cfg.citizen_role
-    if not conf:
+    """Gán role công dân (roles.cu_dan). Trả về (role, vừa_gán_xong, cảnh_báo)."""
+    role_id = cfg.role_id("cu_dan")
+    if not role_id:
         return None, False, None  # không dùng tính năng role
-    role = find_citizen_role(member.guild)
+    role = member.guild.get_role(role_id)
     if role is None:
-        label = conf.get("name") or conf.get("id")
-        return None, False, (
-            f"Không tìm thấy role **{label}** trong server. "
-            "Hãy kiểm tra lại tên hoặc ID role trong file cấu hình."
-        )
+        return None, False, "Không tìm thấy role cư dân. Hãy kiểm tra `roles.cu_dan` trong ids.json."
     if role in member.roles:
         return role, False, None
     try:

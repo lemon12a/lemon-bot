@@ -59,6 +59,28 @@ CREATE TABLE IF NOT EXISTS transactions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions (guild_id, user_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS areas (
+    guild_id      INTEGER NOT NULL,
+    category_id   INTEGER NOT NULL,
+    contractor_id INTEGER NOT NULL,
+    owner_percent INTEGER NOT NULL CHECK (owner_percent BETWEEN 0 AND 100),
+    assigned_at   TEXT NOT NULL,
+    PRIMARY KEY (guild_id, category_id)
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id      INTEGER NOT NULL,
+    category_id   INTEGER,
+    buyer_id      INTEGER NOT NULL,
+    contractor_id INTEGER,
+    item          TEXT NOT NULL,
+    quantity      INTEGER NOT NULL,
+    total         INTEGER NOT NULL,
+    owner_cut     INTEGER NOT NULL,
+    created_at    TEXT NOT NULL
+);
 """
 
 
@@ -73,6 +95,13 @@ class EconomyDB:
         self.conn.isolation_level = None  # tự quản lý transaction
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self):
+        """Nâng cấp database cũ mà không mất dữ liệu."""
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(users)")}
+        if "name" not in columns:
+            self.conn.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
 
     def close(self):
         self.conn.close()
@@ -179,9 +208,77 @@ class EconomyDB:
             "today_count": today,
         }
 
-    def spend(self, guild_id, user_id, amount, type_, note):
+    def remember(self, guild_id, user_id, name):
+        """Lưu tên hiển thị để dễ tra cứu trong database."""
+        self.conn.execute(
+            "UPDATE users SET name=? WHERE guild_id=? AND user_id=?", (name, guild_id, user_id)
+        )
+
+    def buy(self, guild_id, buyer_id, owner_id, category_id, item, quantity, total):
+        """Mua hàng: trừ người mua, chia tiền cho người thầu và chủ, lưu doanh thu."""
         with self.tx() as c:
-            return self._change(c, guild_id, user_id, -amount, type_, note, user_id)
+            area = None
+            if category_id is not None:
+                area = c.execute(
+                    "SELECT * FROM areas WHERE guild_id=? AND category_id=?", (guild_id, category_id)
+                ).fetchone()
+            contractor_id = area["contractor_id"] if area else None
+            cut = total * area["owner_percent"] // 100 if area else total
+            note = f"Mua {quantity} × {item}"
+            self._change(c, guild_id, buyer_id, -total, "mua", note, buyer_id)
+            c.execute(
+                "INSERT OR IGNORE INTO users (guild_id, user_id, balance, total_shifts, created_at) "
+                "VALUES (?,?,0,0,?)",
+                (guild_id, owner_id, _now()),
+            )
+            if contractor_id is not None and total - cut > 0:
+                self._change(
+                    c, guild_id, contractor_id, total - cut, "banhang", f"Bán {quantity} × {item}", buyer_id
+                )
+            if cut > 0:
+                self._change(c, guild_id, owner_id, cut, "doanhthu", f"Thu từ {quantity} × {item}", buyer_id)
+            c.execute(
+                "INSERT INTO sales (guild_id, category_id, buyer_id, contractor_id, item, quantity, "
+                "total, owner_cut, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (guild_id, category_id, buyer_id, contractor_id, item, quantity, total, cut, _now()),
+            )
+            balance = self._get(c, guild_id, buyer_id)["balance"]
+        return {"balance": balance, "contractor_id": contractor_id, "owner_cut": cut}
+
+    # ---- khu thầu ----
+    def set_area(self, guild_id, category_id, contractor_id, percent):
+        with self.tx() as c:
+            self._get(c, guild_id, contractor_id)  # người thầu phải có tài khoản
+            c.execute(
+                "INSERT OR REPLACE INTO areas (guild_id, category_id, contractor_id, owner_percent, assigned_at) "
+                "VALUES (?,?,?,?,?)",
+                (guild_id, category_id, contractor_id, percent, _now()),
+            )
+
+    def remove_area(self, guild_id, category_id):
+        cur = self.conn.execute(
+            "DELETE FROM areas WHERE guild_id=? AND category_id=?", (guild_id, category_id)
+        )
+        return cur.rowcount > 0
+
+    def list_areas(self, guild_id):
+        return self.conn.execute("SELECT * FROM areas WHERE guild_id=?", (guild_id,)).fetchall()
+
+    def revenue(self, guild_id, contractor_id=None, since=None):
+        """Tổng doanh thu theo (khu, người thầu). contractor_id=None nghĩa là xem tất cả."""
+        sql = (
+            "SELECT category_id, contractor_id, COUNT(*) AS orders, SUM(total) AS total, "
+            "SUM(owner_cut) AS owner_cut FROM sales WHERE guild_id=?"
+        )
+        args = [guild_id]
+        if contractor_id is not None:
+            sql += " AND contractor_id=?"
+            args.append(contractor_id)
+        if since is not None:
+            sql += " AND created_at>=?"
+            args.append(since)
+        sql += " GROUP BY category_id, contractor_id ORDER BY total DESC"
+        return self.conn.execute(sql, args).fetchall()
 
     def transfer(self, guild_id, from_id, to_id, amount):
         with self.tx() as c:

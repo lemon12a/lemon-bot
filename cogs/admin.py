@@ -5,7 +5,8 @@ from discord.ext import commands
 
 from core.config import ConfigError
 from core.db import AccountMissing, InsufficientFunds
-from core.helpers import MAX_MONEY, deny, fmt, money, no_account, require_mod
+from core.helpers import MAX_MONEY, deny, fmt, money, no_account, remember, require_mod
+from core.logs import send_log
 from core.services import cfg, db
 
 
@@ -42,13 +43,18 @@ class Admin(commands.Cog):
             return await deny(
                 interaction, f"{nguoi_dung.mention} chỉ có {fmt(e.balance)} {cfg.currency}, không trừ được."
             )
+        remember(interaction.guild_id, nguoi_dung)
         verb = "cộng" if so_tien > 0 else "trừ"
         await interaction.response.send_message(
             f"🛠️ Đã {verb} {money(abs(so_tien))} của {nguoi_dung.mention} ({ly_do}). "
             f"Số dư mới: {money(balance)}"
         )
+        await send_log(
+            self.bot, "Mod điều chỉnh",
+            f"{interaction.user.mention} {verb} {money(abs(so_tien))} của {nguoi_dung.mention} ({ly_do})",
+        )
 
-    @app_commands.command(name="taicauhinh", description="(Mod/Admin) Nạp lại file config/economy.json")
+    @app_commands.command(name="taicauhinh", description="(Mod/Admin) Nạp lại file cấu hình")
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()
     async def taicauhinh(self, interaction: discord.Interaction):
@@ -60,7 +66,7 @@ class Admin(commands.Cog):
             return await deny(interaction, f"Không nạp được, giữ nguyên cấu hình cũ.\n{e}")
         await interaction.response.send_message(
             f"✅ Đã nạp lại cấu hình: {len(cfg.shifts)} ca, {len(cfg.ranks)} cấp bậc, "
-            f"{len(cfg.enabled_services())} dịch vụ đang bật.",
+            f"{len(cfg.items)} món đang bán.",
             ephemeral=True,
         )
 

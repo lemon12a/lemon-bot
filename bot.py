@@ -15,16 +15,20 @@ log = logging.getLogger("bot")
 EXTENSIONS = [
     "cogs.account",
     "cogs.company",
-    "cogs.apartment",
+    "cogs.shop",
+    "cogs.areas",
     "cogs.money",
     "cogs.admin",
+    "cogs.stats",
     "cogs.help",
 ]
 
 
 class CityBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.default())
+        intents = discord.Intents.default()
+        intents.members = True  # cần cho /serverstats; bật "Server Members Intent" trong Developer Portal
+        super().__init__(command_prefix=commands.when_mentioned, intents=intents)
 
     async def setup_hook(self):
         for ext in EXTENSIONS:
