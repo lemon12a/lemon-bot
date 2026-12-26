@@ -1,8 +1,8 @@
 {
   "_huong_dan": "Tất cả ID nằm ở file này. ID là số, KHÔNG để trong dấu ngoặc kép. Chưa có thì để null. Sửa xong dùng /taicauhinh.",
 
-  "owner_id": null,
-  "log_channel_id": null,
+  "owner_id": 905643070744305665,
+  "log_channel_id": 1586006721002741801,
 
   "roles": {
     "cu_dan": 1569536331950858360,
@@ -12,12 +12,7 @@
   "mod_roles": ["chu_tich", "quan_ly"],
 
   "khu": {
-    "cong_ty": null,
-    "an_uong": null,
-    "dich_vu": null,
-    "giai_tri": null,
-    "mua_sam": null,
-    "nha_o": null
+    
   },
 
   "channels": {

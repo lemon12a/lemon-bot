@@ -1,4 +1,4 @@
-"""Khu thầu: /thau (chủ dòng tiền) và /doanhthu."""
+"""Quyền sở hữu kênh: /traoquyensohuu, /thuhoiquyensohuu, /dsquyensohuu, /doanhthu."""
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -7,79 +7,69 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.db import AccountMissing
-from core.helpers import deny, fmt, is_mod, is_owner, money, no_account, remember
+from core.helpers import deny, fmt, is_mod, is_owner, money, no_account, remember, require_mod
 from core.logs import send_log
 from core.services import cfg, db
 
 
 class Areas(commands.Cog):
-    thau = app_commands.Group(
-        name="thau",
-        description="(Mod/Admin) Khu thầu: giao, thuhoi, danhsach",
-        guild_only=True,
-        default_permissions=discord.Permissions(manage_guild=True),
-    )
-
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @staticmethod
-    def area_name(guild: discord.Guild, category_id) -> str:
-        if category_id is None:
-            return "Ngoài khu"
-        category = guild.get_channel(category_id)
-        return category.name if category else f"Khu đã xoá ({category_id})"
-
-    @thau.command(name="giao", description="Giao một khu cho người thầu")
-    @app_commands.describe(khu="Category của khu", nguoi="Người thầu", ti_le="% doanh thu bạn thu")
-    async def giao(
+    @app_commands.command(name="traoquyensohuu", description="(Mod/Admin) Trao quyền sở hữu một kênh")
+    @app_commands.describe(kenh="Kênh được trao", nguoi_so_huu="Người sở hữu mới")
+    @app_commands.rename(kenh="kênh", nguoi_so_huu="người_sở_hữu")
+    @app_commands.guild_only()
+    async def traoquyensohuu(
         self,
         interaction: discord.Interaction,
-        khu: discord.CategoryChannel,
-        nguoi: discord.Member,
-        ti_le: Optional[app_commands.Range[int, 0, 100]] = None,
+        kenh: discord.TextChannel,
+        nguoi_so_huu: discord.Member,
     ):
-        if not is_owner(interaction.user):
-            return await deny(interaction, "Chỉ chủ dòng tiền (`owner_id`) mới dùng được lệnh này.")
-        if nguoi.bot:
-            return await deny(interaction, "Không thể giao khu cho bot.")
-        if khu.id == cfg.area_id("cong_ty"):
-            return await deny(interaction, "Công ty là tài sản công, không thầu được.")
-        percent = cfg.owner_percent if ti_le is None else ti_le
+        if not await require_mod(interaction):
+            return
+        if nguoi_so_huu.bot:
+            return await deny(interaction, "Không thể trao quyền sở hữu cho bot.")
+        if kenh.id in cfg.channel_ids("company"):
+            return await deny(interaction, "Công ty là tài sản công, không trao quyền sở hữu được.")
         try:
-            db.set_area(interaction.guild_id, khu.id, nguoi.id, percent)
+            db.set_area(interaction.guild_id, kenh.id, nguoi_so_huu.id, cfg.owner_percent)
         except AccountMissing:
-            return await no_account(interaction, nguoi)
-        remember(interaction.guild_id, nguoi)
-        text = f"Khu **{khu.name}** giao cho {nguoi.mention}, bạn thu {percent}% doanh thu."
+            return await no_account(interaction, nguoi_so_huu)
+        remember(interaction.guild_id, nguoi_so_huu)
+        text = (
+            f"{kenh.mention} thuộc về {nguoi_so_huu.mention}, "
+            f"chủ dòng tiền thu {cfg.owner_percent}% doanh thu."
+        )
         await interaction.response.send_message(f"✅ {text}")
-        await send_log(self.bot, "Giao thầu", text)
+        await send_log(self.bot, "Trao quyền sở hữu", f"{interaction.user.mention}: {text}")
 
-    @thau.command(name="thuhoi", description="Thu hồi khu đang thầu")
-    async def thuhoi(self, interaction: discord.Interaction, khu: discord.CategoryChannel):
-        if not is_owner(interaction.user):
-            return await deny(interaction, "Chỉ chủ dòng tiền (`owner_id`) mới dùng được lệnh này.")
-        if not db.remove_area(interaction.guild_id, khu.id):
-            return await deny(interaction, "Khu này chưa có người thầu.")
-        text = f"Đã thu hồi khu **{khu.name}**."
+    @app_commands.command(name="thuhoiquyensohuu", description="(Mod/Admin) Thu hồi quyền sở hữu kênh")
+    @app_commands.rename(kenh="kênh")
+    @app_commands.guild_only()
+    async def thuhoiquyensohuu(self, interaction: discord.Interaction, kenh: discord.TextChannel):
+        if not await require_mod(interaction):
+            return
+        if not db.remove_area(interaction.guild_id, kenh.id):
+            return await deny(interaction, "Kênh này chưa có người sở hữu.")
+        text = f"Đã thu hồi quyền sở hữu {kenh.mention}."
         await interaction.response.send_message(f"✅ {text}")
-        await send_log(self.bot, "Thu hồi khu", text)
+        await send_log(self.bot, "Thu hồi quyền sở hữu", f"{interaction.user.mention}: {text}")
 
-    @thau.command(name="danhsach", description="Xem các khu đang được thầu")
-    async def danhsach(self, interaction: discord.Interaction):
-        if not is_owner(interaction.user) and not is_mod(interaction.user):
-            return await deny(interaction, "Lệnh này chỉ dành cho mod hoặc admin.")
+    @app_commands.command(name="dsquyensohuu", description="(Mod/Admin) Xem các kênh đã có người sở hữu")
+    @app_commands.guild_only()
+    async def dsquyensohuu(self, interaction: discord.Interaction):
+        if not await require_mod(interaction):
+            return
         rows = db.list_areas(interaction.guild_id)
         if not rows:
-            return await deny(interaction, "Chưa có khu nào được thầu.")
+            return await deny(interaction, "Chưa có kênh nào có người sở hữu.")
         lines = [
-            f"**{self.area_name(interaction.guild, r['category_id'])}**: "
-            f"<@{r['contractor_id']}> (thu {r['owner_percent']}%)"
-            for r in rows
+            f"<#{r['channel_id']}>: <@{r['contractor_id']}> (thu {r['owner_percent']}%)" for r in rows
         ]
         await interaction.response.send_message("\n".join(lines)[:2000], ephemeral=True)
 
-    @app_commands.command(name="doanhthu", description="Xem doanh thu khu thầu")
+    @app_commands.command(name="doanhthu", description="Xem doanh thu theo kênh")
     @app_commands.describe(so_ngay="Chỉ tính N ngày gần nhất, bỏ trống là tất cả")
     @app_commands.guild_only()
     async def doanhthu(
@@ -95,10 +85,11 @@ class Areas(commands.Cog):
 
         lines = []
         for r in rows:
-            who = f"<@{r['contractor_id']}>" if r["contractor_id"] else "chưa thầu"
+            where = f"<#{r['channel_id']}>" if r["channel_id"] else "Không rõ kênh"
+            who = f"<@{r['contractor_id']}>" if r["contractor_id"] else "chưa có người sở hữu"
             lines.append(
-                f"**{self.area_name(interaction.guild, r['category_id'])}** ({who}): "
-                f"{fmt(r['orders'])} đơn, {money(r['total'])}, chủ thu {money(r['owner_cut'])}"
+                f"{where} ({who}): {fmt(r['orders'])} đơn, {money(r['total'])}, "
+                f"chủ thu {money(r['owner_cut'])}"
             )
         title = f"Doanh thu {so_ngay} ngày qua" if so_ngay else "Doanh thu từ trước đến nay"
         embed = discord.Embed(title=title, description="\n".join(lines)[:4000], color=discord.Color.gold())

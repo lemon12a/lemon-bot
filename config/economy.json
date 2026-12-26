@@ -1,5 +1,5 @@
 {
-  "_huong_dan": "Mọi con số của hệ thống tiền tệ nằm ở file này. Sửa xong dùng /taicauhinh, không cần khởi động lại bot. 'khu' của món là tên khu trong ids.json.",
+  "_huong_dan": "Mọi con số của hệ thống tiền tệ nằm ở file này. Sửa xong dùng /taicauhinh, không cần khởi động lại bot. Muốn một món chỉ mua được ở một kênh: thêm \"khu\": \"tên khu trong ids.json\" vào món đó.",
 
   "currency_name": "đồng",
   "starting_balance": 1000,
@@ -22,18 +22,18 @@
   },
 
   "items": [
-    { "id": "nuocsuoi", "name": "Nước suối",            "price": 10,  "khu": "an_uong" },
-    { "id": "banhmi",   "name": "Bánh mì",              "price": 15,  "khu": "an_uong" },
-    { "id": "caphe",    "name": "Cà phê / trà sữa",     "price": 20,  "khu": "an_uong" },
-    { "id": "cantin",   "name": "Bữa ăn căn tin",       "price": 30,  "khu": "an_uong" },
-    { "id": "nhahang",  "name": "Bữa ăn nhà hàng",      "price": 80,  "khu": "an_uong" },
-    { "id": "guixe",    "name": "Gửi xe (ngày)",        "price": 15,  "khu": "dich_vu" },
-    { "id": "giatui",   "name": "Giặt ủi",              "price": 20,  "khu": "dich_vu" },
-    { "id": "donphong", "name": "Dọn phòng",            "price": 50,  "khu": "dich_vu" },
-    { "id": "khambenh", "name": "Khám bệnh",            "price": 60,  "khu": "dich_vu" },
-    { "id": "gym",      "name": "Phòng gym",            "price": 40,  "khu": "giai_tri" },
-    { "id": "xemphim",  "name": "Vé xem phim",          "price": 45,  "khu": "giai_tri" },
-    { "id": "quanao",   "name": "Quần áo",              "price": 120, "khu": "mua_sam" },
-    { "id": "tiennha",  "name": "Tiền thuê nhà (tuần)", "price": 250, "khu": "nha_o" }
+    { "id": "nuocsuoi", "name": "Nước suối",            "price": 10 },
+    { "id": "banhmi",   "name": "Bánh mì",              "price": 15 },
+    { "id": "caphe",    "name": "Cà phê / trà sữa",     "price": 20 },
+    { "id": "cantin",   "name": "Bữa ăn căn tin",       "price": 30 },
+    { "id": "nhahang",  "name": "Bữa ăn nhà hàng",      "price": 80 },
+    { "id": "guixe",    "name": "Gửi xe (ngày)",        "price": 15 },
+    { "id": "giatui",   "name": "Giặt ủi",              "price": 20 },
+    { "id": "donphong", "name": "Dọn phòng",            "price": 50 },
+    { "id": "khambenh", "name": "Khám bệnh",            "price": 60 },
+    { "id": "gym",      "name": "Phòng gym",            "price": 40 },
+    { "id": "xemphim",  "name": "Vé xem phim",          "price": 45 },
+    { "id": "quanao",   "name": "Quần áo",              "price": 120 },
+    { "id": "tiennha",  "name": "Tiền thuê nhà (tuần)", "price": 250 }
   ]
 }

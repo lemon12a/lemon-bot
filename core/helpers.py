@@ -33,9 +33,11 @@ def is_owner(user: discord.abc.User) -> bool:
     return user.id == cfg.owner_id
 
 
-def category_of(channel) -> Optional[int]:
-    """ID category (khu) của kênh hiện tại."""
-    return getattr(channel, "category_id", None)
+def channel_of(channel) -> int:
+    """ID kênh đang dùng lệnh. Thread thì tính theo kênh cha."""
+    if isinstance(channel, discord.Thread):
+        return channel.parent_id
+    return channel.id
 
 
 def remember(guild_id: int, user: discord.abc.User):

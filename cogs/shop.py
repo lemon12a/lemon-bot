@@ -6,7 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from core.db import AccountMissing, InsufficientFunds
-from core.helpers import MAX_MONEY, category_of, deny, fmt, money, no_account, remember
+from core.helpers import MAX_MONEY, channel_of, deny, fmt, money, no_account, remember
 from core.logs import send_log
 from core.services import cfg, db
 
@@ -35,14 +35,14 @@ class Shop(commands.Cog):
     ):
         if cfg.owner_id is None:
             return await deny(interaction, "Chưa điền `owner_id` trong ids.json.")
-        here = category_of(interaction.channel)
+        here = channel_of(interaction.channel)
 
         if mon == OTHER:
             if so_tien is None or noi_dung is None:
                 return await deny(interaction, "Với 'Khác', hãy điền cả `so_tien` và `noi_dung`.")
             if so_luong != 1:
                 return await deny(interaction, "Với 'Khác', `so_tien` đã là tổng tiền, không cần `so_luong`.")
-            name, total, area_id = noi_dung, so_tien, here
+            name, total = noi_dung, so_tien
         else:
             item = cfg.item(mon)
             if item is None:
@@ -51,19 +51,17 @@ class Shop(commands.Cog):
                 return await deny(interaction, "`so_tien` và `noi_dung` chỉ dùng khi chọn 'Khác'.")
             area_id = cfg.area_id(item.get("khu"))
             if area_id and area_id != here:
-                area = interaction.guild.get_channel(area_id)
-                where = area.name if area else item["khu"]
-                return await deny(interaction, f"Món này chỉ mua được ở khu **{where}**.")
+                return await deny(interaction, f"Món này chỉ mua được ở <#{area_id}>.")
             name, total = item["name"], item["price"] * so_luong
 
         try:
             res = db.buy(
-                interaction.guild_id, interaction.user.id, cfg.owner_id, area_id, name, so_luong, total
+                interaction.guild_id, interaction.user.id, cfg.owner_id, here, name, so_luong, total
             )
         except AccountMissing as e:
             if e.user_id == interaction.user.id:
                 return await no_account(interaction)
-            return await deny(interaction, "Người thầu khu này chưa có tài khoản, hãy báo mod.")
+            return await deny(interaction, "Người sở hữu kênh này chưa có tài khoản, hãy báo mod.")
         except InsufficientFunds as e:
             return await deny(interaction, f"Không đủ tiền. Bạn có {fmt(e.balance)} {cfg.currency}.")
 
@@ -77,22 +75,22 @@ class Shop(commands.Cog):
         detail = f"{interaction.user.mention} mua {so_luong} × {name}: {money(total)}"
         if res["contractor_id"]:
             detail += (
-                f"\nNgười thầu <@{res['contractor_id']}> nhận {money(total - res['owner_cut'])}, "
+                f"\nNgười sở hữu <@{res['contractor_id']}> nhận {money(total - res['owner_cut'])}, "
                 f"chủ thu {money(res['owner_cut'])}"
             )
         else:
-            detail += "\nKhu chưa thầu, tiền vào ví chủ."
+            detail += "\nKênh chưa có người sở hữu, tiền vào ví chủ."
         detail += f"\nKênh: <#{interaction.channel_id}>"
         await send_log(self.bot, "Mua hàng", detail)
 
     @mua.autocomplete("mon")
     async def mon_autocomplete(self, interaction: discord.Interaction, current: str):
-        here = category_of(interaction.channel)
+        here = channel_of(interaction.channel)
         choices = []
         for item in cfg.items:
             area_id = cfg.area_id(item.get("khu"))
             if area_id and area_id != here:
-                continue  # chỉ hiện món của khu đang đứng
+                continue  # món gắn khu chỉ hiện ở đúng kênh đó
             label = f"{item['name']} · {fmt(item['price'])} {cfg.currency}"
             if current.lower() in label.lower():
                 choices.append(app_commands.Choice(name=label[:100], value=item["id"]))

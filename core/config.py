@@ -187,7 +187,7 @@ class EconomyConfig:
         return {self.role_id(k) for k in self.ids["mod_roles"] if self.role_id(k)}
 
     def area_id(self, key):
-        """ID category của khu, hoặc None nếu chưa điền."""
+        """ID kênh của khu, hoặc None nếu chưa điền."""
         return self.ids["khu"].get(key) if key else None
 
     def channel_ids(self, key):
