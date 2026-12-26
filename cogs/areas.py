@@ -1,4 +1,4 @@
-"""Quyền sở hữu kênh: /traoquyensohuu, /thuhoiquyensohuu, /dsquyensohuu, /doanhthu."""
+"""Quyền sở hữu kênh: /traoquyenquanly, /thuhoiquyensohuu, /dsquyensohuu, /doanhthu."""
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -16,11 +16,11 @@ class Areas(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @app_commands.command(name="traoquyensohuu", description="(Mod/Admin) Trao quyền sở hữu một kênh")
+    @app_commands.command(name="traoquyenquanly", description="(Mod/Admin) Trao quyền quản lý một kênh")
     @app_commands.describe(kenh="Kênh được trao", nguoi_so_huu="Người sở hữu mới")
     @app_commands.rename(kenh="kênh", nguoi_so_huu="người_sở_hữu")
     @app_commands.guild_only()
-    async def traoquyensohuu(
+    async def traoquyenquanly(
         self,
         interaction: discord.Interaction,
         kenh: discord.TextChannel,
@@ -30,7 +30,7 @@ class Areas(commands.Cog):
             return
         if nguoi_so_huu.bot:
             return await deny(interaction, "Không thể trao quyền sở hữu cho bot.")
-        if kenh.id in cfg.channel_ids("company"):
+        if kenh.id in cfg.channel_ids("cong_ty"):
             return await deny(interaction, "Công ty là tài sản công, không trao quyền sở hữu được.")
         try:
             db.set_area(interaction.guild_id, kenh.id, nguoi_so_huu.id, cfg.owner_percent)
@@ -38,7 +38,7 @@ class Areas(commands.Cog):
             return await no_account(interaction, nguoi_so_huu)
         remember(interaction.guild_id, nguoi_so_huu)
         text = (
-            f"{kenh.mention} thuộc về {nguoi_so_huu.mention}, "
+            f"{nguoi_so_huu.mention} giờ là quản lý của {kenh.mention}, "
             f"chủ dòng tiền thu {cfg.owner_percent}% doanh thu."
         )
         await interaction.response.send_message(f"✅ {text}")

@@ -18,7 +18,7 @@ class Company(commands.Cog):
     @app_commands.command(name="chamcong", description="Chấm công ở công ty để nhận lương ca hiện tại")
     @app_commands.guild_only()
     async def chamcong(self, interaction: discord.Interaction):
-        if not await check_channel(interaction, "company", "kênh công ty"):
+        if not await check_channel(interaction, "cong_ty", "kênh công ty"):
             return
         gid, uid = interaction.guild_id, interaction.user.id
         if db.get_user(gid, uid) is None:
