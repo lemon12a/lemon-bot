@@ -19,7 +19,6 @@ EXTENSIONS = [
     "cogs.areas",
     "cogs.money",
     "cogs.admin",
-    "cogs.stats",
     "cogs.help",
 ]
 

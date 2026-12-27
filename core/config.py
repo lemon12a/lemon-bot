@@ -32,13 +32,15 @@ def _int(value, where, minimum=0):
 
 
 def _validate(data):
-    for key in ("currency_name", "starting_balance", "timezone", "owner_percent", "company", "items"):
+    for key in ("currency_name", "starting_balance", "timezone", "owner_percent", "max_money", "company", "items"):
+
         if key not in data:
             raise ConfigError(f"Thiếu mục '{key}' trong file cấu hình")
 
     _int(data["starting_balance"], "starting_balance")
     if _int(data["owner_percent"], "owner_percent") > 100:
         raise ConfigError("owner_percent: chỉ từ 0 đến 100")
+    _int(data["max_money"], "max_money", minimum=1)
 
     try:
         ZoneInfo(data["timezone"])
@@ -170,6 +172,10 @@ class EconomyConfig:
     @property
     def owner_percent(self):
         return self.data["owner_percent"]
+
+    @property
+    def max_money(self):
+        return self.data["max_money"]
 
     @property
     def owner_id(self):

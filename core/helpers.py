@@ -6,7 +6,7 @@ import discord
 
 from core.services import cfg, db
 
-MAX_MONEY = 1_000_000_000
+MAX_MONEY = cfg.max_money
 
 
 def fmt(n: int) -> str:
@@ -45,7 +45,11 @@ def remember(guild_id: int, user: discord.abc.User):
 
 
 async def deny(interaction: discord.Interaction, text: str):
-    await interaction.response.send_message(f"❌ {text}", ephemeral=True)
+    msg = f"❌ {text}"
+    if interaction.response.is_done():
+        await interaction.followup.send(msg, ephemeral=True)
+    else:
+        await interaction.response.send_message(msg, ephemeral=True)
 
 
 async def require_mod(interaction: discord.Interaction) -> bool:

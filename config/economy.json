@@ -5,6 +5,7 @@
   "starting_balance": 1000,
   "timezone": "Asia/Ho_Chi_Minh",
   "owner_percent": 20,
+  "max_money": 1000000000,
 
   "company": {
     "shifts": [

@@ -24,6 +24,12 @@ class InsufficientFunds(EconomyError):
         self.balance = balance
 
 
+class MoneyLimitExceeded(EconomyError):
+    def __init__(self, limit):
+        super().__init__("Vượt giới hạn tiền tối đa")
+        self.limit = limit
+
+
 class AlreadyCheckedIn(EconomyError):
     pass
 
@@ -146,10 +152,14 @@ class EconomyDB:
         )
 
     def _change(self, c, guild_id, user_id, delta, type_, note, actor_id):
+        from core.services import cfg
+
         row = self._get(c, guild_id, user_id)
         new_balance = row["balance"] + delta
         if new_balance < 0:
             raise InsufficientFunds(row["balance"])
+        if new_balance > cfg.max_money:
+            raise MoneyLimitExceeded(cfg.max_money)
         c.execute(
             "UPDATE users SET balance=? WHERE guild_id=? AND user_id=?",
             (new_balance, guild_id, user_id),
@@ -220,9 +230,11 @@ class EconomyDB:
 
     def remember(self, guild_id, user_id, name):
         """Lưu tên hiển thị để dễ tra cứu trong database."""
-        self.conn.execute(
+        cur = self.conn.execute(
             "UPDATE users SET name=? WHERE guild_id=? AND user_id=?", (name, guild_id, user_id)
         )
+        if cur.rowcount == 0:
+            raise AccountMissing(user_id)
 
     def buy(self, guild_id, buyer_id, owner_id, channel_id, item, quantity, total):
         """Mua hàng: trừ người mua, chia tiền cho người thầu và chủ, lưu doanh thu."""
@@ -266,29 +278,41 @@ class EconomyDB:
             )
 
     def remove_area(self, guild_id, channel_id):
-        cur = self.conn.execute(
-            "DELETE FROM areas WHERE guild_id=? AND channel_id=?", (guild_id, channel_id)
-        )
-        return cur.rowcount > 0
+        with self.tx() as c:
+            cur = c.execute(
+                "DELETE FROM areas WHERE guild_id=? AND channel_id=?", (guild_id, channel_id)
+            )
+            return cur.rowcount > 0
 
-    def list_areas(self, guild_id):
-        return self.conn.execute("SELECT * FROM areas WHERE guild_id=?", (guild_id,)).fetchall()
+    def get_area(self, guild_id, channel_id):
+        return self.conn.execute(
+            "SELECT * FROM areas WHERE guild_id=? AND channel_id=?", (guild_id, channel_id)
+        ).fetchone()
+
+    def update_area_percent(self, guild_id, channel_id, percent):
+        with self.tx() as c:
+            cur = c.execute(
+                "UPDATE areas SET owner_percent=? WHERE guild_id=? AND channel_id=?",
+                (percent, guild_id, channel_id),
+            )
+            return cur.rowcount > 0
 
     def revenue(self, guild_id, contractor_id=None, since=None):
         """Tổng doanh thu theo (khu, người thầu). contractor_id=None nghĩa là xem tất cả."""
-        sql = (
-            "SELECT channel_id, contractor_id, COUNT(*) AS orders, SUM(total) AS total, "
-            "SUM(owner_cut) AS owner_cut FROM sales WHERE guild_id=?"
-        )
-        args = [guild_id]
-        if contractor_id is not None:
-            sql += " AND contractor_id=?"
-            args.append(contractor_id)
-        if since is not None:
-            sql += " AND created_at>=?"
-            args.append(since)
-        sql += " GROUP BY channel_id, contractor_id ORDER BY total DESC"
-        return self.conn.execute(sql, args).fetchall()
+        with self.tx() as c:
+            sql = (
+                "SELECT channel_id, contractor_id, COUNT(*) AS orders, SUM(total) AS total, "
+                "SUM(owner_cut) AS owner_cut FROM sales WHERE guild_id=?"
+            )
+            args = [guild_id]
+            if contractor_id is not None:
+                sql += " AND contractor_id=?"
+                args.append(contractor_id)
+            if since is not None:
+                sql += " AND created_at>=?"
+                args.append(since)
+            sql += " GROUP BY channel_id, contractor_id ORDER BY total DESC"
+            return c.execute(sql, args).fetchall()
 
     def transfer(self, guild_id, from_id, to_id, amount):
         with self.tx() as c:
