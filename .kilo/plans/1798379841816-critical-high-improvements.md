@@ -1,50 +1,25 @@
-# Kế hoạch: bỏ stats, đổi "sở hữu" → "quản lý", phần trăm lợi nhuận theo cơ sở
+# Kế hoạch: đơn giản hóa lệnh /mua
 
 ## Mục tiêu
-1. Xóa hoàn toàn cog stats (file, EXTENSIONS, biến env STATS_*).
-2. Đổi khái niệm "quyền sở hữu" → "quyền quản lý" (tên lệnh + mô tả + log + text).
-3. Cho phép đặt phần trăm lợi nhuận riêng cho từng cơ sở kinh doanh (kênh), mặc định lấy `owner_percent` từ `economy.json`, có thể đổi bằng lệnh và trong file.
+Bỏ hoàn toàn danh sách món có sẵn trong `/mua`. Lệnh chỉ còn mua tự nhập: tổng số tiền + nội dung. Không còn tham số `mon`, autocomplete, kiểm tra khu vực.
 
 ## Phạm vi file
-- Xóa: `cogs/stats.py`
-- `bot.py`: bỏ `"cogs.stats"` khỏi EXTENSIONS
-- `config.py`: bỏ STATS_* (STATS_CHANNEL_ID, STATS_ROLE_IDS, STATS_UPDATE_MINUTES)
-- `cogs/areas.py`: đổi tên lệnh, mô tả, thêm param `phan_tram` và lệnh `/caidatphantram`
-- `core/db.py`: `set_area` nhận `percent` (đã có), thêm `update_area_percent(guild_id, channel_id, percent)`
-- `core/config.py`: giữ `owner_percent` làm mặc định
-- `cogs/help.py`: cập nhật danh sách lệnh (nếu có tham chiếu stats/quyền sở hữu)
-- `README.md`: cập nhật (tùy chọn, ngoài scope code)
+- `cogs/shop.py`: bỏ `mon`, bỏ nhánh item, bỏ autocomplete `mon_autocomplete`, giữ `so_luong`? (không còn cần vì so_tien là tổng). Đơn giản hóa: `/mua so_tien noi_dung`.
+- `config/economy.json` và `core/config.py`: có thể giữ `items` (dùng chỗ khác?) — kiểm tra. Nếu chỉ dùng cho /mua, có thể bỏ; nhưng AGENTS.md nói số liệu kinh tế trong economy.json. Để an toàn giữ `items` trong config (không xóa schema) nhưng không dùng. Hoặc xóa khóa `items` khỏi validate? Plan: giữ config, chỉ không dùng trong /mua.
+- `cogs/help.py`: cập nhật mô tả /mua.
 
 ## Thay đổi chi tiết
+- Signature: `/mua so_tien (bắt buộc) noi_dung (bắt buộc)`.
+- Logic: total = so_tien; name = noi_dung; so_luong = 1 (hoặc bỏ). Gọi db.buy(guild, buyer, owner, here, name, 1, total).
+- Giữ AccountMissing/InsufficientFunds xử lý như hiện tại.
+- Bỏ `cfg.item`, area check, autocomplete.
+- Giữ `MAX_MONEY` Range cho so_tien.
 
-### A. Xóa stats
-- Xóa file `cogs/stats.py`.
-- `bot.py` EXTENSIONS bỏ `"cogs.stats"`.
-- `config.py` xóa 3 biến STATS_*.
-- (Tùy chọn) xóa tham chiếu trong help.py.
-
-### B. Đổi tên khái niệm
-- Lệnh:
-  - `traoquyenquanly` giữ nguyên tên (đã là "quản lý")
-  - `thuhoiquyensohuu` → `thuhoiquyenquanly`
-  - `dsquyensohuu` → `dsquyenquanly`
-- Mô tả, thông báo, log: "sở hữu" → "quản lý"; "người sở hữu" → "người quản lý".
-- Biến/param: `nguoi_so_huu` → `nguoi_quan_ly` (app_commands.rename không dấu).
-- DB không đổi schema (bảng `areas` giữ tên).
-
-### C. Phần trăm lợi nhuận theo cơ sở
-- `set_area(guild_id, channel_id, contractor_id, percent)` đã nhận percent.
-- `/traoquyenquanly` thêm param `phan_tram: Range[int,0,100]` mặc định `cfg.owner_percent`.
-- Thêm lệnh `/caidatphantram` (Mod/Admin): đặt phần trăm cho kênh đã có người quản lý.
-- DB: thêm `update_area_percent(guild_id, channel_id, percent)` (hoặc reuse set_area với contractor hiện có). Cần lấy contractor hiện tại → update percent. Thêm hàm `get_area(guild_id, channel_id)`.
-- Hiển thị phần trăm trong `/dsquyenquanly` và `/doanhthu` (đã có).
-
-## Rủi ro
-- Đổi tên lệnh → người dùng phải sync lại (GUILD_ID).
-- Xóa stats → mất file state `data/stats_message.json` (không xóa file data, chỉ không dùng).
+## Edge cases
+- so_tien > MAX_MONEY bị Range chặn.
+- Kênh chưa có người quản lý → tiền vào ví chủ (đã xử lý trong buy).
+- buyer chưa có tài khoản → no_account.
 
 ## Validation
 - compileall.
-- Chạy bot, kiểm tra lệnh mới hiển thị.
-- Test trao quyền với percent tùy chỉnh, mua hàng chia tiền đúng percent.
-- Test /caidatphantram cập nhật percent, mua hàng dùng percent mới.
+- Test /mua với so_tien + noi_dung, kiểm tra chia tiền theo percent kênh.
