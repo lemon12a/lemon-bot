@@ -1,4 +1,5 @@
 """Database SQLite. Mọi thao tác tiền nằm trong một transaction."""
+import logging
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -6,6 +7,9 @@ from datetime import datetime, timezone
 
 class EconomyError(Exception):
     pass
+
+
+log = logging.getLogger("bot.db")
 
 
 class AccountMissing(EconomyError):
@@ -165,6 +169,10 @@ class EconomyDB:
             (new_balance, guild_id, user_id),
         )
         self._log(c, guild_id, user_id, delta, type_, note, actor_id)
+        log.debug(
+            "Số dư thay đổi: guild=%s user=%s type=%s delta=%s balance=%s -> %s note=%s",
+            guild_id, user_id, type_, delta, row["balance"], new_balance, note,
+        )
         return new_balance
 
     # ---- hàm dùng bên ngoài ----
@@ -220,6 +228,10 @@ class EconomyDB:
                 "SELECT COUNT(*) FROM checkins WHERE guild_id=? AND user_id=? AND day=?",
                 (guild_id, user_id, day),
             ).fetchone()[0]
+        log.info(
+            "Chấm công: guild=%s user=%s day=%s shift=%s salary=%s balance=%s total_shifts=%s today_count=%s",
+            guild_id, user_id, day, shift_id, salary, balance, old_total + 1, today,
+        )
         return {
             "salary": salary,
             "balance": balance,
