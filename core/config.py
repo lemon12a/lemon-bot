@@ -92,6 +92,12 @@ def _validate(data):
         seen.add(item["id"])
         _int(item["price"], where + ".price", minimum=1)
 
+    apartment = data.get("apartment")
+    if apartment is not None:
+        _int(apartment.get("rent_amount", 0), "apartment.rent_amount", minimum=0)
+        _int(apartment.get("interval_days", 7), "apartment.interval_days", minimum=1)
+        _int(apartment.get("max_per_user", 1), "apartment.max_per_user", minimum=0)
+
 
 def _id(value, where):
     """ID Discord: số nguyên hoặc null."""
@@ -228,3 +234,16 @@ class EconomyConfig:
             if i["id"] == item_id:
                 return i
         return None
+
+    @property
+    def apartment(self):
+        return self.data.get("apartment", {})
+
+    def apartment_rent_amount(self):
+        return self.apartment.get("rent_amount", 50000)
+
+    def apartment_interval_days(self):
+        return self.apartment.get("interval_days", 7)
+
+    def apartment_max_per_user(self):
+        return self.apartment.get("max_per_user", 1)

@@ -20,6 +20,8 @@ EXTENSIONS = [
     "cogs.money",
     "cogs.admin",
     "cogs.help",
+    "cogs.apartment",
+    "cogs.leaderboard",
 ]
 
 
