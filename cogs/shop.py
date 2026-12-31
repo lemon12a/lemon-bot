@@ -42,7 +42,7 @@ class Shop(commands.Cog):
         except AccountMissing as e:
             if e.user_id == interaction.user.id:
                 return await no_account(interaction)
-            return await deny(interaction, "Người sở hữu kênh này chưa có tài khoản, hãy báo mod.")
+            return await deny(interaction, "Người quản lý kênh này chưa có tài khoản, hãy báo mod.")
         except InsufficientFunds as e:
             return await deny(interaction, f"Không đủ tiền. Bạn có {fmt(e.balance)} {cfg.currency}.")
 
@@ -56,11 +56,13 @@ class Shop(commands.Cog):
         detail = f"{interaction.user.mention} mua {name}: {money(total)}"
         if res["contractor_id"]:
             detail += (
-                f"\nNgười sở hữu <@{res['contractor_id']}> nhận {money(total - res['owner_cut'])}, "
-                f"chủ thu {money(res['owner_cut'])}"
+                f"\nQuản lý <@{res['contractor_id']}> nhận {money(total - res['owner_cut'])}, "
+                f"phần chủ {money(res['owner_cut'])} đã vào kho bạc."
             )
         else:
-            detail += "\nKênh chưa có người sở hữu, tiền vào ví chủ."
+            detail += "\nKênh chưa có quản lý, tiền vào kho bạc."
+        if interaction.user.id == cfg.owner_id:
+            detail += "\nPhần chủ của bạn đã vào kho bạc."
         detail += f"\nKênh: <#{interaction.channel_id}>"
         await send_log(self.bot, "Mua hàng", detail)
 

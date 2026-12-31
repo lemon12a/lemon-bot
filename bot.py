@@ -17,6 +17,7 @@ EXTENSIONS = [
     "cogs.company",
     "cogs.shop",
     "cogs.areas",
+    "cogs.treasury",
     "cogs.money",
     "cogs.admin",
     "cogs.help",

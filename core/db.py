@@ -111,6 +111,23 @@ CREATE TABLE IF NOT EXISTS tenants (
     joined_at   TEXT NOT NULL,
     PRIMARY KEY (guild_id, apartment_id)
 );
+
+CREATE TABLE IF NOT EXISTS treasuries (
+    guild_id INTEGER PRIMARY KEY,
+    balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS treasury_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    sale_id INTEGER,
+    delta INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    actor_id INTEGER,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_treasury_tx ON treasury_transactions (guild_id, id DESC);
 """
 
 
@@ -195,6 +212,31 @@ class EconomyDB:
         )
         return new_balance
 
+    @staticmethod
+    def _ensure_treasury(c, guild_id):
+        c.execute(
+            "INSERT OR IGNORE INTO treasuries (guild_id, balance, created_at) VALUES (?,?,?)",
+            (guild_id, 0, _now()),
+        )
+
+    def _change_treasury(self, c, guild_id, delta, reason, sale_id, actor_id):
+        self._ensure_treasury(c, guild_id)
+        row = c.execute(
+            "SELECT balance FROM treasuries WHERE guild_id=?", (guild_id,)
+        ).fetchone()
+        new_balance = row["balance"] + delta
+        if new_balance < 0:
+            raise InsufficientFunds(row["balance"])
+        c.execute(
+            "UPDATE treasuries SET balance=? WHERE guild_id=?", (new_balance, guild_id)
+        )
+        c.execute(
+            "INSERT INTO treasury_transactions (guild_id, sale_id, delta, reason, actor_id, created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (guild_id, sale_id, delta, reason, actor_id, _now()),
+        )
+        return new_balance
+
     # ---- hàm dùng bên ngoài ----
     def get_user(self, guild_id, user_id):
         return self.conn.execute(
@@ -269,7 +311,7 @@ class EconomyDB:
             raise AccountMissing(user_id)
 
     def buy(self, guild_id, buyer_id, owner_id, channel_id, item, quantity, total):
-        """Mua hàng: trừ người mua, chia tiền cho người thầu và chủ, lưu doanh thu."""
+        """Mua hàng: trừ người mua, chia tiền cho người thầu và kho bạc, lưu doanh thu."""
         with self.tx() as c:
             area = None
             if channel_id is not None:
@@ -278,6 +320,7 @@ class EconomyDB:
                 ).fetchone()
             contractor_id = area["contractor_id"] if area else None
             cut = total * area["owner_percent"] // 100 if area else total
+            contractor_share = total - cut
             note = f"Mua {quantity} × {item}"
             self._change(c, guild_id, buyer_id, -total, "mua", note, buyer_id)
             c.execute(
@@ -285,19 +328,28 @@ class EconomyDB:
                 "VALUES (?,?,0,0,?)",
                 (guild_id, owner_id, _now()),
             )
-            if contractor_id is not None and total - cut > 0:
-                self._change(
-                    c, guild_id, contractor_id, total - cut, "banhang", f"Bán {quantity} × {item}", buyer_id
-                )
-            if cut > 0:
-                self._change(c, guild_id, owner_id, cut, "doanhthu", f"Thu từ {quantity} × {item}", buyer_id)
             c.execute(
                 "INSERT INTO sales (guild_id, channel_id, buyer_id, contractor_id, item, quantity, "
                 "total, owner_cut, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 (guild_id, channel_id, buyer_id, contractor_id, item, quantity, total, cut, _now()),
             )
+            sale_id = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+            self._change_treasury(c, guild_id, total, "doanhthu", sale_id, buyer_id)
+            if contractor_id is not None and contractor_share > 0:
+                self._change_treasury(
+                    c, guild_id, -contractor_share, "chi_thau", sale_id, buyer_id
+                )
+                self._change(
+                    c, guild_id, contractor_id, contractor_share, "banhang",
+                    f"Bán {quantity} × {item}", buyer_id
+                )
             balance = self._get(c, guild_id, buyer_id)["balance"]
-        return {"balance": balance, "contractor_id": contractor_id, "owner_cut": cut}
+        return {
+            "balance": balance,
+            "contractor_id": contractor_id,
+            "owner_cut": cut,
+            "contractor_share": contractor_share,
+        }
 
     # ---- khu thầu ----
     def set_area(self, guild_id, channel_id, contractor_id, percent):
@@ -366,7 +418,6 @@ class EconomyDB:
             "SELECT * FROM transactions WHERE guild_id=? AND user_id=? ORDER BY id DESC LIMIT ?",
             (guild_id, user_id, limit),
         ).fetchall()
-
     # ---- nhà trọ / apartman ----
     def create_apartment(self, guild_id, apartment_id, owner_id, rent_amount, interval_days, actor_id):
         """Tạo căn nhà trọ. Chủ nhà nhận tiền thuê định kỳ."""
@@ -433,7 +484,7 @@ class EconomyDB:
         ).fetchone()
 
     def collect_rent(self, guild_id, apartment_id, actor_id):
-        """Thu tiền thuê từ người thuê, cộng cho chủ nhà, cập nhật next_due. Không đủ tiền → rollback."""
+        """Thu tiền thuê từ người thuê, cộng cho chủ nhà, cập nhật next_due. Không đủ tiền -> rollback."""
         with self.tx() as c:
             ap = c.execute(
                 "SELECT * FROM apartments WHERE guild_id=? AND apartment_id=? AND active=1",
@@ -489,3 +540,24 @@ class EconomyDB:
         return self.conn.execute(
             "SELECT COUNT(*) FROM tenants WHERE guild_id=? AND user_id=?", (guild_id, user_id)
         ).fetchone()[0]
+
+    # ---- kho bạc ----
+    def treasury_balance(self, guild_id):
+        row = self.conn.execute(
+            "SELECT balance FROM treasuries WHERE guild_id=?", (guild_id,)
+        ).fetchone()
+        if row is None:
+            return 0
+        return row["balance"]
+
+    def treasury_transactions(self, guild_id, limit=10):
+        return self.conn.execute(
+            "SELECT * FROM treasury_transactions WHERE guild_id=? ORDER BY id DESC LIMIT ?",
+            (guild_id, limit),
+        ).fetchall()
+
+    def withdraw_treasury(self, guild_id, owner_id, amount):
+        with self.tx() as c:
+            new_treasury = self._change_treasury(c, guild_id, -amount, "tru_kho_bac", None, owner_id)
+            new_owner = self._change(c, guild_id, owner_id, amount, "rut_kho_bac", "Rút từ kho bạc", owner_id)
+        return {"treasury_balance": new_treasury, "owner_balance": new_owner}
