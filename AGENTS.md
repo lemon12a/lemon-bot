@@ -20,6 +20,8 @@ Bot Discord "thành phố" với hệ thống tiền ảo và thống kê server
 | `cogs/admin.py` | `/admin_dieuchinh`, `/taicauhinh` |
 | `cogs/help.py` | `/lenh` |
 | `cogs/stats.py` | `/serverstats`, vòng lặp cập nhật bảng thống kê |
+| `cogs/apartment.py` | `/taicanho`, `/thuenha`, `/thanhtoanthue`, `/danhsachthue` |
+| `cogs/leaderboard.py` | `/xephang` |
 | `data/` | `economy.db`, `stats_message.json` (dữ liệu thật, không sửa tay, không xóa) |
 
 ## 3. Lệnh chạy
@@ -55,9 +57,8 @@ Khi thử code đụng tới database, đặt `ECONOMY_DATA_DIR` sang thư mục
 - Log bằng `logging`, không dùng `print`.
 
 ## 7. Vấn đề đã biết (chỉ sửa khi được yêu cầu)
-1. `EXTENSIONS` có `cogs.apartment` nhưng file chưa tồn tại.
-2. `cogs.stats` chưa nằm trong `EXTENSIONS`.
-3. `bot.py` chưa bật `intents.members`, trong khi stats cần để đếm thành viên.
+1. `cogs.stats` chưa nằm trong `EXTENSIONS`.
+2. `bot.py` chưa bật `intents.members`, trong khi stats cần để đếm thành viên.
 4. `Dockerfile` chỉ copy `bot.py`, chưa có volume cho `data/`.
 5. Lệnh mod có `default_permissions(manage_guild=True)` nên người chỉ có role trong `mod_role_names` mặc định không thấy lệnh.
 6. CI chỉ kiểm tra `bot.py`.

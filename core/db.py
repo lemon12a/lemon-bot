@@ -91,6 +91,26 @@ CREATE TABLE IF NOT EXISTS sales (
     owner_cut     INTEGER NOT NULL,
     created_at    TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS apartments (
+    guild_id     INTEGER NOT NULL,
+    apartment_id TEXT NOT NULL,
+    owner_id     INTEGER NOT NULL,
+    rent_amount  INTEGER NOT NULL CHECK (rent_amount >= 0),
+    interval_days INTEGER NOT NULL CHECK (interval_days > 0),
+    next_due     TEXT NOT NULL,
+    active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (guild_id, apartment_id)
+);
+
+CREATE TABLE IF NOT EXISTS tenants (
+    guild_id    INTEGER NOT NULL,
+    apartment_id TEXT NOT NULL,
+    user_id     INTEGER NOT NULL,
+    joined_at   TEXT NOT NULL,
+    PRIMARY KEY (guild_id, apartment_id)
+);
 """
 
 
@@ -346,3 +366,126 @@ class EconomyDB:
             "SELECT * FROM transactions WHERE guild_id=? AND user_id=? ORDER BY id DESC LIMIT ?",
             (guild_id, user_id, limit),
         ).fetchall()
+
+    # ---- nhà trọ / apartman ----
+    def create_apartment(self, guild_id, apartment_id, owner_id, rent_amount, interval_days, actor_id):
+        """Tạo căn nhà trọ. Chủ nhà nhận tiền thuê định kỳ."""
+        with self.tx() as c:
+            self._get(c, guild_id, owner_id)  # chủ nhà phải có tài khoản
+            c.execute(
+                "INSERT OR REPLACE INTO apartments "
+                "(guild_id, apartment_id, owner_id, rent_amount, interval_days, next_due, active, created_at) "
+                "VALUES (?,?,?,?,?,?,1,?)",
+                (guild_id, apartment_id, owner_id, rent_amount, interval_days, _now(), _now()),
+            )
+            self._log(c, guild_id, owner_id, 0, "taicanho", f"Tạo nhà trọ {apartment_id}", actor_id)
+        return self.get_apartment(guild_id, apartment_id)
+
+    def get_apartment(self, guild_id, apartment_id):
+        return self.conn.execute(
+            "SELECT * FROM apartments WHERE guild_id=? AND apartment_id=?",
+            (guild_id, apartment_id),
+        ).fetchone()
+
+    def list_apartments(self, guild_id, active_only=True):
+        sql = "SELECT * FROM apartments WHERE guild_id=?"
+        args = [guild_id]
+        if active_only:
+            sql += " AND active=1"
+        sql += " ORDER BY created_at ASC"
+        return self.conn.execute(sql, args).fetchall()
+
+    def rent_due(self, guild_id):
+        """Trả về các căn nhà đang hoạt động và đã đến hạn thu thuê."""
+        return self.conn.execute(
+            "SELECT * FROM apartments WHERE guild_id=? AND active=1 AND next_due<=?",
+            (guild_id, _now()),
+        ).fetchall()
+
+    def assign_tenant(self, guild_id, apartment_id, user_id):
+        """Đặt người thuê cho một căn nhà (mỗi căn 1 người tại một thời điểm)."""
+        with self.tx() as c:
+            self._get(c, guild_id, user_id)  # người thuê phải có tài khoản
+            ap = c.execute(
+                "SELECT * FROM apartments WHERE guild_id=? AND apartment_id=? AND active=1",
+                (guild_id, apartment_id),
+            ).fetchone()
+            if ap is None:
+                raise ValueError("Không tìm thấy căn nhà trọ đang hoạt động.")
+            c.execute(
+                "INSERT OR REPLACE INTO tenants (guild_id, apartment_id, user_id, joined_at) "
+                "VALUES (?,?,?,?)",
+                (guild_id, apartment_id, user_id, _now()),
+            )
+        return ap
+
+    def remove_tenant(self, guild_id, apartment_id):
+        with self.tx() as c:
+            cur = c.execute(
+                "DELETE FROM tenants WHERE guild_id=? AND apartment_id=?", (guild_id, apartment_id)
+            )
+            return cur.rowcount > 0
+
+    def get_tenant(self, guild_id, apartment_id):
+        return self.conn.execute(
+            "SELECT * FROM tenants WHERE guild_id=? AND apartment_id=?",
+            (guild_id, apartment_id),
+        ).fetchone()
+
+    def collect_rent(self, guild_id, apartment_id, actor_id):
+        """Thu tiền thuê từ người thuê, cộng cho chủ nhà, cập nhật next_due. Không đủ tiền → rollback."""
+        with self.tx() as c:
+            ap = c.execute(
+                "SELECT * FROM apartments WHERE guild_id=? AND apartment_id=? AND active=1",
+                (guild_id, apartment_id),
+            ).fetchone()
+            if ap is None:
+                return None
+            tenant = c.execute(
+                "SELECT * FROM tenants WHERE guild_id=? AND apartment_id=?",
+                (guild_id, apartment_id),
+            ).fetchone()
+            rent_amount = ap["rent_amount"]
+            if tenant is None:
+                # Không có người thuê: chỉ kéo ngày đến hạn tiếp theo, không thu tiền
+                from datetime import datetime, timedelta
+
+                due = datetime.fromisoformat(ap["next_due"]) + timedelta(days=ap["interval_days"])
+                c.execute(
+                    "UPDATE apartments SET next_due=? WHERE guild_id=? AND apartment_id=?",
+                    (due.isoformat(timespec="seconds"), guild_id, apartment_id),
+                )
+                self._log(c, guild_id, actor_id, 0, "thanhtoanthue", f"Căn {apartment_id} trống, kéo hạn đến {due.date()}", actor_id)
+                return {"rent_amount": 0, "tenant_id": None, "owner_id": ap["owner_id"], "balance": None}
+            new_balance = self._change(
+                c, guild_id, tenant["user_id"], -rent_amount, "thanhtien", f"Thu thuê căn {apartment_id}", actor_id
+            )
+            owner_balance = self._change(
+                c, guild_id, ap["owner_id"], rent_amount, "nhanthue", f"Nhận thuê căn {apartment_id}", actor_id
+            )
+            from datetime import datetime, timedelta
+
+            due = datetime.fromisoformat(ap["next_due"]) + timedelta(days=ap["interval_days"])
+            c.execute(
+                "UPDATE apartments SET next_due=? WHERE guild_id=? AND apartment_id=?",
+                (due.isoformat(timespec="seconds"), guild_id, apartment_id),
+            )
+        return {
+            "rent_amount": rent_amount,
+            "tenant_id": tenant["user_id"],
+            "owner_id": ap["owner_id"],
+            "balance": new_balance,
+        }
+
+    # ---- xếp hạng số dư ----
+    def top_balances(self, guild_id, limit=10):
+        return self.conn.execute(
+            "SELECT user_id, balance FROM users WHERE guild_id=? ORDER BY balance DESC LIMIT ?",
+            (guild_id, limit),
+        ).fetchall()
+
+    def count_user_tenants(self, guild_id, user_id):
+        """Số căn nhà người dùng đang thuê."""
+        return self.conn.execute(
+            "SELECT COUNT(*) FROM tenants WHERE guild_id=? AND user_id=?", (guild_id, user_id)
+        ).fetchone()[0]

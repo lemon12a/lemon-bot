@@ -36,5 +36,11 @@
     { "id": "xemphim",  "name": "Vé xem phim",          "price": 45 },
     { "id": "quanao",   "name": "Quần áo",              "price": 120 },
     { "id": "tiennha",  "name": "Tiền thuê nhà (tuần)", "price": 250 }
-  ]
+  ],
+
+  "apartment": {
+    "rent_amount": 50000,
+    "interval_days": 7,
+    "max_per_user": 1
+  }
 }
